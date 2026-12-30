@@ -17,4 +17,20 @@ public interface InventoryOutboxEventRepository extends JpaRepository<InventoryO
             @Param("now") Instant now,
             Pageable pageable
     );
+
+    @Query(value = """
+            SELECT * FROM inventory_outbox_events
+            WHERE status = :status
+              AND (next_attempt_at IS NULL OR next_attempt_at <= :now)
+            ORDER BY created_at ASC
+            LIMIT :batchSize
+            FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<InventoryOutboxEvent> findReadyToPublishSkipLocked(
+            @Param("status") String status,
+            @Param("now") Instant now,
+            @Param("batchSize") int batchSize
+    );
+
+    long countByStatus(OutboxStatus status);
 }

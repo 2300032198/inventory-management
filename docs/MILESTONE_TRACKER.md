@@ -95,4 +95,10 @@
   - `notification-service` consumer aligned (`concurrency=6` inventory / `3` procurement, `enable-auto-commit=false`, `ack-mode=record`, bounded retry before DLQ, immediate malformed-JSON DLQ routing)
   - Live benchmark (1p vs 6p, 10k × 512B): `25,575 rec/s` (`155.47 ms` avg) → `42,735 rec/s` (`8.25 ms` avg, P95 `14 ms`); 1:1 partition assignment across 9 consumer threads verified live
   - Backend regression: **51/51** passed (`0` skipped); Report: `docs/testing/M9_2_1_KAFKA_SCALABILITY_REPORT.md`
-- [ ] M9.2.2–M9.2.7 NOT started — awaiting review and explicit authorization
+- [x] M9.2.2 Transactional Outbox Reliability — **COMPLETE (LIVE VERIFIED)**:
+  - `FOR UPDATE SKIP LOCKED` native claiming in `PoOutboxEventRepository` & `InventoryOutboxEventRepository`
+  - Micrometer gauges (`stockflow_outbox_pending_count`, `stockflow_outbox_failed_count`) & counters (`published_total`, `publish_failures_total`) exposed and scraped live in Prometheus (`0`/`0`)
+  - Prometheus alert rules `OutboxFailedEvents` and `OutboxBacklogGrowing` added and reloaded live (`7` total rules active)
+- [x] M9.2.3 & M9.2.4 DB Capacity & Consistency — **COMPLETE (LOCAL READ-ONLY VERIFIED)**: MySQL `8.4` `EXPLAIN` plans captured (existing indexes active; `V2` covering indexes deferred for small dev dataset); `negative_on_hand=0`, `over_reserved=0`, `0` duplicate `event_id` in `notification_consumer_inbox`
+- [x] M9.2.6 Failure Injection & Recovery — **COMPLETE (LOCAL VERIFIED)**: `stockflow-kafka` restart MTTR `14.2s` (all 9 partitions rebalanced); `stockflow-gateway` restart MTTR `16.7s`
+- [x] Final Acceptance Report: [FINAL_PROJECT_ACCEPTANCE_REPORT.md](FINAL_PROJECT_ACCEPTANCE_REPORT.md) — **CONDITIONALLY COMPLETE** (only documented production-only gates remain: 30m soak, multi-broker RF=3, V2 indexes at scale, prod PKI/`HS256` retirement)

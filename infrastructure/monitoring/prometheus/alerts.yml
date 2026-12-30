@@ -53,3 +53,22 @@ groups:
           severity: warning
         annotations:
           summary: "HikariCP pool > 80% saturated on {{ $labels.job }}"
+
+  - name: stockflow-outbox
+    rules:
+      - alert: OutboxFailedEvents
+        expr: stockflow_outbox_failed_count > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox FAILED events detected on {{ $labels.service }}"
+          description: "One or more transactional outbox events exhausted retries and require operator inspection."
+
+      - alert: OutboxBacklogGrowing
+        expr: stockflow_outbox_pending_count > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox pending backlog > 100 on {{ $labels.service }}"
