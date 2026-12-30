@@ -1,0 +1,35 @@
+# Multi-stage Dockerfile for StockFlow Spring Boot microservices
+# Usage: docker build --build-arg MODULE_NAME=auth-service -f infrastructure/docker/Dockerfile.backend backend
+
+FROM maven:3.9.9-eclipse-temurin-21 AS builder
+ARG MODULE_NAME
+WORKDIR /workspace
+
+# Copy parent POM and module descriptors first for better layer caching
+COPY pom.xml .
+COPY discovery-server/pom.xml discovery-server/pom.xml
+COPY auth-service/pom.xml auth-service/pom.xml
+COPY product-service/pom.xml product-service/pom.xml
+COPY supplier-service/pom.xml supplier-service/pom.xml
+COPY warehouse-service/pom.xml warehouse-service/pom.xml
+COPY inventory-service/pom.xml inventory-service/pom.xml
+COPY purchase-order-service/pom.xml purchase-order-service/pom.xml
+COPY notification-service/pom.xml notification-service/pom.xml
+COPY api-gateway/pom.xml api-gateway/pom.xml
+
+# Copy full source
+COPY ${MODULE_NAME} ${MODULE_NAME}
+
+RUN mvn -B -pl ${MODULE_NAME} -am package -DskipTests
+
+FROM eclipse-temurin:21-jre-alpine AS runtime
+ARG MODULE_NAME
+RUN addgroup -S stockflow && adduser -S stockflow -G stockflow
+WORKDIR /app
+
+COPY --from=builder /workspace/${MODULE_NAME}/target/*.jar /app/app.jar
+RUN chown -R stockflow:stockflow /app
+USER stockflow
+
+ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

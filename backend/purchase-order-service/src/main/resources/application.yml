@@ -1,0 +1,96 @@
+server:
+  port: ${SERVER_PORT:8086}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: purchase-order-service
+  datasource:
+    url: ${PO_DB_URL:jdbc:mysql://localhost:3306/stockflow_po?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${PO_DB_USERNAME:stockflow_po_user}
+    password: ${PO_DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+
+eureka:
+  instance:
+    prefer-ip-address: ${EUREKA_PREFER_IP:true}
+    instance-id: ${spring.application.name}:${server.port}:${random.value}
+    health-check-url-path: /actuator/health
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
+    register-with-eureka: true
+    fetch-registry: true
+
+stockflow:
+  procurement:
+    jwt:
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:stockflow-auth}
+    kafka:
+      enabled: ${PO_KAFKA_ENABLED:true}
+      topic: ${PO_KAFKA_TOPIC:stockflow.procurement.events.v1}
+      outbox-poll-interval-ms: ${PO_OUTBOX_POLL_MS:5000}
+    external:
+      validation-enabled: ${PO_EXTERNAL_VALIDATION_ENABLED:false}
+      inventory-dispatch-enabled: ${PO_INVENTORY_DISPATCH_ENABLED:true}
+      product-service-url: ${PRODUCT_SERVICE_BASE_URL:http://localhost:8082}
+      supplier-service-url: ${SUPPLIER_SERVICE_BASE_URL:http://localhost:8083}
+      warehouse-service-url: ${WAREHOUSE_SERVICE_BASE_URL:http://localhost:8084}
+      inventory-service-url: ${INVENTORY_SERVICE_BASE_URL:http://localhost:8085}
+    approval:
+      prevent-self-approval: ${PO_PREVENT_SELF_APPROVAL:true}
+      manager-approval-threshold: ${PO_MANAGER_APPROVAL_THRESHOLD:10000.00}
+      allow-over-receipt: ${PO_ALLOW_OVER_RECEIPT:false}
+    receipt-retry:
+      enabled: ${PO_RECEIPT_RETRY_ENABLED:true}
+      poll-interval-ms: ${PO_RECEIPT_RETRY_POLL_MS:10000}
+      max-retries: 5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: ${OTEL_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{correlationId:-none}] %-5level %logger{36} - %msg%n"

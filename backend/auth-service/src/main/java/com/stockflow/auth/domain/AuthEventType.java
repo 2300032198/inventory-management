@@ -1,0 +1,13 @@
+package com.stockflow.auth.domain;
+
+public enum AuthEventType {
+    LOGIN_SUCCESS,
+    LOGIN_FAILED,
+    LOGIN_BLOCKED_DISABLED,
+    LOGIN_RATE_LIMITED,
+    LOGOUT,
+    TOKEN_REFRESHED,
+    TOKEN_REFRESH_REUSE_DETECTED,
+    TOKEN_REFRESH_FAILED,
+    ADMIN_BOOTSTRAPPED
+}

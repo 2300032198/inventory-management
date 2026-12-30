@@ -1,0 +1,57 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: stockflow-discovery
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['discovery-server:8761']
+
+  - job_name: stockflow-gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['api-gateway:9081']
+
+  - job_name: stockflow-auth
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['auth-service:8081']
+
+  - job_name: stockflow-product
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['product-service:8082']
+
+  - job_name: stockflow-supplier
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['supplier-service:8083']
+
+  - job_name: stockflow-warehouse
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['warehouse-service:8084']
+
+  - job_name: stockflow-inventory
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['inventory-service:8085']
+
+  - job_name: stockflow-procurement
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['purchase-order-service:8086']
+
+  - job_name: stockflow-notification
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['notification-service:8087']

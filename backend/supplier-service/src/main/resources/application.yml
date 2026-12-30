@@ -1,0 +1,84 @@
+server:
+  port: ${SERVER_PORT:8083}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: supplier-service
+  datasource:
+    url: ${SUPPLIER_DB_URL:jdbc:mysql://localhost:3306/stockflow_supplier?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${SUPPLIER_DB_USERNAME:stockflow_supplier_user}
+    password: ${SUPPLIER_DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+
+eureka:
+  instance:
+    prefer-ip-address: ${EUREKA_PREFER_IP:true}
+    instance-id: ${spring.application.name}:${server.port}:${random.value}
+    health-check-url-path: /actuator/health
+  client:
+    service-url:
+      defaultZone: ${EUREKA_CLIENT_SERVICEURL_DEFAULTZONE:http://localhost:8761/eureka/}
+    register-with-eureka: true
+    fetch-registry: true
+
+stockflow:
+  supplier:
+    jwt:
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:stockflow-auth}
+    kafka:
+      enabled: ${SUPPLIER_KAFKA_ENABLED:true}
+      topic: ${SUPPLIER_KAFKA_TOPIC:stockflow.supplier.events.v1}
+      outbox-poll-interval-ms: ${SUPPLIER_OUTBOX_POLL_MS:5000}
+    product-validation:
+      enabled: ${SUPPLIER_PRODUCT_VALIDATION_ENABLED:false}
+      base-url: ${PRODUCT_SERVICE_BASE_URL:http://localhost:8082}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: ${OTEL_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{correlationId:-none}] %-5level %logger{36} - %msg%n"

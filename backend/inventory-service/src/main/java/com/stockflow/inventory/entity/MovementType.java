@@ -1,0 +1,15 @@
+package com.stockflow.inventory.entity;
+
+public enum MovementType {
+    OPENING_BALANCE,
+    RECEIPT,
+    ISSUE,
+    ADJUSTMENT_INCREASE,
+    ADJUSTMENT_DECREASE,
+    RESERVATION,
+    RESERVATION_RELEASE,
+    RESERVATION_CONSUMPTION,
+    TRANSFER_OUT,
+    TRANSFER_IN,
+    REVERSAL
+}

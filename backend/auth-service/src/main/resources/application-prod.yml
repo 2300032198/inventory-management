@@ -1,0 +1,11 @@
+stockflow:
+  auth:
+    cookie:
+      secure: true
+      same-site: Lax
+    bcrypt-strength: 12
+
+management:
+  endpoint:
+    health:
+      show-details: never

@@ -1,0 +1,15 @@
+spring:
+  jpa:
+    show-sql: false
+  kafka:
+    consumer:
+      enable-auto-commit: false
+
+stockflow:
+  notification:
+    kafka:
+      enabled: true
+
+eureka:
+  instance:
+    prefer-ip-address: true

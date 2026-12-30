@@ -1,0 +1,41 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:stockflow_po_test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+eureka:
+  client:
+    enabled: false
+
+stockflow:
+  procurement:
+    jwt:
+      secret: dGVzdC1zZWNyZXQta2V5LWZvci1zdG9ja2Zsb3ctbTUtdGVzdGluZy1vbmx5LTEyMzQ1Ng==
+      issuer: stockflow-auth
+    kafka:
+      enabled: false
+      topic: stockflow.procurement.events.v1
+      outbox-poll-interval-ms: 60000
+    external:
+      validation-enabled: false
+      inventory-dispatch-enabled: false
+      product-service-url: http://localhost:8082
+      supplier-service-url: http://localhost:8083
+      warehouse-service-url: http://localhost:8084
+      inventory-service-url: http://localhost:8085
+    approval:
+      prevent-self-approval: true
+      manager-approval-threshold: 10000.00
+      allow-over-receipt: false
+    receipt-retry:
+      enabled: false
+      poll-interval-ms: 60000
+      max-retries: 3

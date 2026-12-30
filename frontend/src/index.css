@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --sf-white: #ffffff;
+  --sf-forest: #123d2c;
+  --sf-emerald: #16a36a;
+  --sf-charcoal: #252a27;
+  --sf-yellow: #f2c94c;
+  --sf-orange: #f2994a;
+  --sf-red: #d94b4b;
+  --sf-bg: #f6f8f6;
+  --sf-border: #e2e8e4;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--sf-bg);
+    color: var(--sf-charcoal);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sf-emerald);
+    outline-offset: 2px;
+  }
+}

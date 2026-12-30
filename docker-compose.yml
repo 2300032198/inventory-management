@@ -1,0 +1,719 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: stockflow-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-stockflow_auth}
+      AUTH_DB_USERNAME: ${AUTH_DB_USERNAME:-stockflow_auth_user}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env}
+      PRODUCT_DB_NAME: ${PRODUCT_DB_NAME:-stockflow_product}
+      PRODUCT_DB_USERNAME: ${PRODUCT_DB_USERNAME:-stockflow_product_user}
+      PRODUCT_DB_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in .env}
+      SUPPLIER_DB_NAME: ${SUPPLIER_DB_NAME:-stockflow_supplier}
+      SUPPLIER_DB_USERNAME: ${SUPPLIER_DB_USERNAME:-stockflow_supplier_user}
+      SUPPLIER_DB_PASSWORD: ${SUPPLIER_DB_PASSWORD:?Set SUPPLIER_DB_PASSWORD in .env}
+      WAREHOUSE_DB_NAME: ${WAREHOUSE_DB_NAME:-stockflow_warehouse}
+      WAREHOUSE_DB_USERNAME: ${WAREHOUSE_DB_USERNAME:-stockflow_warehouse_user}
+      WAREHOUSE_DB_PASSWORD: ${WAREHOUSE_DB_PASSWORD:?Set WAREHOUSE_DB_PASSWORD in .env}
+      INVENTORY_DB_NAME: ${INVENTORY_DB_NAME:-stockflow_inventory}
+      INVENTORY_DB_USERNAME: ${INVENTORY_DB_USERNAME:-stockflow_inventory_user}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env}
+      PO_DB_NAME: ${PO_DB_NAME:-stockflow_po}
+      PO_DB_USERNAME: ${PO_DB_USERNAME:-stockflow_po_user}
+      PO_DB_PASSWORD: ${PO_DB_PASSWORD:?Set PO_DB_PASSWORD in .env}
+      NOTIFICATION_DB_NAME: ${NOTIFICATION_DB_NAME:-stockflow_notification}
+      NOTIFICATION_DB_USERNAME: ${NOTIFICATION_DB_USERNAME:-stockflow_notification_user}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./infrastructure/mysql/01-init-databases.sh:/docker-entrypoint-initdb.d/01-init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    networks:
+      - data
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: stockflow-redis
+    restart: unless-stopped
+    command: ["sh", "-c", "if [ -n \"$$REDIS_PASSWORD\" ]; then exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\"; else exec redis-server --appendonly yes; fi"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - redis_net
+
+  kafka:
+    image: apache/kafka:3.9.0
+    container_name: stockflow-kafka
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_PORT:-9092}
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-MkU3OEVBNTcwNTJENDM2Qk}
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:29092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 25s
+    networks:
+      - data
+
+  discovery-server:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: discovery-server
+    container_name: stockflow-discovery
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8761
+      EUREKA_INSTANCE_HOSTNAME: discovery-server
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    ports:
+      - "127.0.0.1:${EUREKA_PORT:-8761}:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8761/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - app
+      - observability
+
+  auth-service:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: auth-service
+    container_name: stockflow-auth
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8081
+      AUTH_DB_URL: jdbc:mysql://mysql:3306/${AUTH_DB_NAME:-stockflow_auth}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      AUTH_DB_USERNAME: ${AUTH_DB_USERNAME:-stockflow_auth_user}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_PREFER_IP: "false"
+      EUREKA_INSTANCE_HOSTNAME: auth-service
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      JWT_RSA_PUBLIC_KEY_PATH: /etc/stockflow/jwt/jwt-public.pem
+      JWT_ACCESS_TOKEN_TTL_SECONDS: ${JWT_ACCESS_TOKEN_TTL_SECONDS:-900}
+      JWT_REFRESH_TOKEN_TTL_SECONDS: ${JWT_REFRESH_TOKEN_TTL_SECONDS:-604800}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-Lax}
+      INITIAL_ADMIN_ENABLED: ${INITIAL_ADMIN_ENABLED:-true}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:?Set INITIAL_ADMIN_EMAIL in .env}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?Set INITIAL_ADMIN_PASSWORD in .env}
+      INITIAL_ADMIN_FIRST_NAME: ${INITIAL_ADMIN_FIRST_NAME:-System}
+      INITIAL_ADMIN_LAST_NAME: ${INITIAL_ADMIN_LAST_NAME:-Administrator}
+      LOGIN_MAX_ATTEMPTS: ${LOGIN_MAX_ATTEMPTS:-5}
+      LOGIN_WINDOW_SECONDS: ${LOGIN_WINDOW_SECONDS:-300}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    volumes:
+      - ./infrastructure/security/local-keys/jwt-public.pem:/etc/stockflow/jwt/jwt-public.pem:ro
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - app
+      - data
+      - observability
+
+  product-service:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: product-service
+    container_name: stockflow-product
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8082
+      PRODUCT_DB_URL: jdbc:mysql://mysql:3306/${PRODUCT_DB_NAME:-stockflow_product}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      PRODUCT_DB_USERNAME: ${PRODUCT_DB_USERNAME:-stockflow_product_user}
+      PRODUCT_DB_PASSWORD: ${PRODUCT_DB_PASSWORD:?Set PRODUCT_DB_PASSWORD in .env}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_PREFER_IP: "false"
+      EUREKA_INSTANCE_HOSTNAME: product-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PRODUCT_KAFKA_ENABLED: ${PRODUCT_KAFKA_ENABLED:-true}
+      PRODUCT_KAFKA_TOPIC: ${PRODUCT_KAFKA_TOPIC:-stockflow.product.events.v1}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      PRODUCT_IMAGE_STORAGE_DIR: /data/product-images
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    volumes:
+      - product_images:/data/product-images
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - app
+      - data
+      - observability
+
+  supplier-service:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: supplier-service
+    container_name: stockflow-supplier
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8083
+      SUPPLIER_DB_URL: jdbc:mysql://mysql:3306/${SUPPLIER_DB_NAME:-stockflow_supplier}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SUPPLIER_DB_USERNAME: ${SUPPLIER_DB_USERNAME:-stockflow_supplier_user}
+      SUPPLIER_DB_PASSWORD: ${SUPPLIER_DB_PASSWORD:?Set SUPPLIER_DB_PASSWORD in .env}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_PREFER_IP: "false"
+      EUREKA_INSTANCE_HOSTNAME: supplier-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SUPPLIER_KAFKA_ENABLED: ${SUPPLIER_KAFKA_ENABLED:-true}
+      SUPPLIER_KAFKA_TOPIC: ${SUPPLIER_KAFKA_TOPIC:-stockflow.supplier.events.v1}
+      SUPPLIER_PRODUCT_VALIDATION_ENABLED: ${SUPPLIER_PRODUCT_VALIDATION_ENABLED:-false}
+      PRODUCT_SERVICE_BASE_URL: http://product-service:8082
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8083/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - app
+      - data
+      - observability
+
+  warehouse-service:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: warehouse-service
+    container_name: stockflow-warehouse
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8084
+      WAREHOUSE_DB_URL: jdbc:mysql://mysql:3306/${WAREHOUSE_DB_NAME:-stockflow_warehouse}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      WAREHOUSE_DB_USERNAME: ${WAREHOUSE_DB_USERNAME:-stockflow_warehouse_user}
+      WAREHOUSE_DB_PASSWORD: ${WAREHOUSE_DB_PASSWORD:?Set WAREHOUSE_DB_PASSWORD in .env}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_PREFER_IP: "false"
+      EUREKA_INSTANCE_HOSTNAME: warehouse-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      WAREHOUSE_KAFKA_ENABLED: ${WAREHOUSE_KAFKA_ENABLED:-true}
+      WAREHOUSE_KAFKA_TOPIC: ${WAREHOUSE_KAFKA_TOPIC:-stockflow.warehouse.events.v1}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8084/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - app
+      - data
+      - observability
+
+  inventory-service:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: inventory-service
+    container_name: stockflow-inventory
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8085
+      INVENTORY_DB_URL: jdbc:mysql://mysql:3306/${INVENTORY_DB_NAME:-stockflow_inventory}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      INVENTORY_DB_USERNAME: ${INVENTORY_DB_USERNAME:-stockflow_inventory_user}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_PREFER_IP: "false"
+      EUREKA_INSTANCE_HOSTNAME: inventory-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INVENTORY_KAFKA_ENABLED: ${INVENTORY_KAFKA_ENABLED:-true}
+      INVENTORY_KAFKA_TOPIC: ${INVENTORY_KAFKA_TOPIC:-stockflow.inventory.events.v1}
+      INVENTORY_EXTERNAL_VALIDATION_ENABLED: ${INVENTORY_EXTERNAL_VALIDATION_ENABLED:-false}
+      PRODUCT_SERVICE_BASE_URL: http://product-service:8082
+      WAREHOUSE_SERVICE_BASE_URL: http://warehouse-service:8084
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - app
+      - data
+      - observability
+
+  purchase-order-service:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: purchase-order-service
+    container_name: stockflow-po
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8086
+      PO_DB_URL: jdbc:mysql://mysql:3306/${PO_DB_NAME:-stockflow_po}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      PO_DB_USERNAME: ${PO_DB_USERNAME:-stockflow_po_user}
+      PO_DB_PASSWORD: ${PO_DB_PASSWORD:?Set PO_DB_PASSWORD in .env}
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_PREFER_IP: "false"
+      EUREKA_INSTANCE_HOSTNAME: purchase-order-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PO_KAFKA_ENABLED: ${PROCUREMENT_KAFKA_ENABLED:-true}
+      PO_KAFKA_TOPIC: ${KAFKA_PROCUREMENT_TOPIC:-stockflow.procurement.events.v1}
+      PO_EXTERNAL_VALIDATION_ENABLED: ${PO_EXTERNAL_VALIDATION_ENABLED:-true}
+      PO_INVENTORY_DISPATCH_ENABLED: ${PO_INVENTORY_DISPATCH_ENABLED:-true}
+      PRODUCT_SERVICE_BASE_URL: http://product-service:8082
+      SUPPLIER_SERVICE_BASE_URL: http://supplier-service:8083
+      WAREHOUSE_SERVICE_BASE_URL: http://warehouse-service:8084
+      INVENTORY_SERVICE_BASE_URL: http://inventory-service:8085
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8086/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - app
+      - data
+      - observability
+
+  notification-service:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: notification-service
+    container_name: stockflow-notification
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      NOTIFICATION_SERVICE_PORT: 8087
+      NOTIFICATION_DB_URL: jdbc:mysql://mysql:3306/${NOTIFICATION_DB_NAME:-stockflow_notification}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      NOTIFICATION_DB_USERNAME: ${NOTIFICATION_DB_USERNAME:-stockflow_notification_user}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
+      EUREKA_SERVER_URL: http://discovery-server:8761/eureka/
+      EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+      EUREKA_PREFER_IP: "false"
+      EUREKA_INSTANCE_HOSTNAME: notification-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_ENABLED: ${NOTIFICATION_KAFKA_ENABLED:-true}
+      KAFKA_INVENTORY_TOPIC: ${INVENTORY_KAFKA_TOPIC:-stockflow.inventory.events.v1}
+      KAFKA_PROCUREMENT_TOPIC: ${KAFKA_PROCUREMENT_TOPIC:-stockflow.procurement.events.v1}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8087/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - app
+      - data
+      - observability
+
+  api-gateway:
+    build:
+      context: ./backend
+      dockerfile: ../infrastructure/docker/Dockerfile.backend
+      args:
+        MODULE_NAME: api-gateway
+    container_name: stockflow-gateway
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      SERVER_PORT: 8080
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_ISSUER: ${JWT_ISSUER:-stockflow-auth}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REPLENISH_PER_SECOND: ${RATE_LIMIT_REPLENISH_PER_SECOND:-20}
+      RATE_LIMIT_BURST_CAPACITY: ${RATE_LIMIT_BURST_CAPACITY:-40}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_SAMPLING_PROBABILITY: "1.0"
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9081/actuator/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 35s
+    networks:
+      - edge
+      - app
+      - redis_net
+      - observability
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: stockflow-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infrastructure/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - observability
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: stockflow-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    volumes:
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health | grep -q ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - observability
+
+  tempo:
+    image: grafana/tempo:2.6.1
+    container_name: stockflow-tempo
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    ports:
+      - "127.0.0.1:${TEMPO_PORT:-3200}:3200"
+    volumes:
+      - ./infrastructure/monitoring/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo_data:/var/tempo
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3200/ready >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - observability
+
+  loki:
+    image: grafana/loki:3.1.2
+    container_name: stockflow-loki
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ./infrastructure/monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki_data:/loki
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - observability
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: stockflow-socket-proxy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CONTAINERS: 1
+      INFO: 1
+      POST: 0
+      BUILD: 0
+      COMMIT: 0
+      CONFIGS: 0
+      DISTRIBUTION: 0
+      EXEC: 0
+      IMAGES: 0
+      NETWORKS: 0
+      NODES: 0
+      PLUGINS: 0
+      SECRETS: 0
+      SERVICES: 0
+      SESSION: 0
+      SWARM: 0
+      SYSTEM: 0
+      TASKS: 0
+      VOLUMES: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - socket_proxy_net
+
+  promtail:
+    image: grafana/promtail:3.1.2
+    container_name: stockflow-promtail
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command: ["-config.file=/etc/promtail/promtail.yml"]
+    volumes:
+      - ./infrastructure/monitoring/promtail/promtail.yml:/etc/promtail/promtail.yml:ro
+    depends_on:
+      loki:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
+    networks:
+      - observability
+      - socket_proxy_net
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: stockflow-alertmanager
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    volumes:
+      - ./infrastructure/monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9093/-/healthy >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - observability
+
+volumes:
+  mysql_data:
+  redis_data:
+  kafka_data:
+  product_images:
+  prometheus_data:
+  grafana_data:
+  tempo_data:
+  loki_data:
+  alertmanager_data:
+
+networks:
+  edge:
+    driver: bridge
+  app:
+    driver: bridge
+  data:
+    driver: bridge
+    internal: true
+  redis_net:
+    driver: bridge
+    internal: true
+  observability:
+    driver: bridge
+  socket_proxy_net:
+    driver: bridge
+    internal: true
