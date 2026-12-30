@@ -89,4 +89,10 @@
   - `M9_2_INVENTORY_CONSISTENCY_PLAN.md`
   - `M9_2_DATABASE_CAPACITY_PLAN.md`
   - `M9_2_ACCEPTANCE_CRITERIA.md`
-- [ ] Implementation NOT started — awaiting review and explicit authorization
+- [x] M9.2.1 Kafka Scalability — **COMPLETE (LOCAL VERIFIED)**:
+  - Explicit idempotent topic provisioning (`infrastructure/kafka/init-topics.sh` + `kafka-init` Compose service): 6 topics (`inventory`: 6 partitions, `product`/`supplier`/`warehouse`/`procurement`/`dlq`: 3 partitions each)
+  - All 5 producer services tuned (`acks=all`, `enable.idempotence=true`, `request.timeout.ms=5000`, `delivery.timeout.ms=15000`, `linger.ms=10`, `batch.size=16384`, `compression.type=lz4`)
+  - `notification-service` consumer aligned (`concurrency=6` inventory / `3` procurement, `enable-auto-commit=false`, `ack-mode=record`, bounded retry before DLQ, immediate malformed-JSON DLQ routing)
+  - Live benchmark (1p vs 6p, 10k × 512B): `25,575 rec/s` (`155.47 ms` avg) → `42,735 rec/s` (`8.25 ms` avg, P95 `14 ms`); 1:1 partition assignment across 9 consumer threads verified live
+  - Backend regression: **51/51** passed (`0` skipped); Report: `docs/testing/M9_2_1_KAFKA_SCALABILITY_REPORT.md`
+- [ ] M9.2.2–M9.2.7 NOT started — awaiting review and explicit authorization

@@ -91,6 +91,28 @@ services:
     networks:
       - data
 
+  kafka-init:
+    image: apache/kafka:3.9.0
+    container_name: stockflow-kafka-init
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_REPLICATION_FACTOR: ${KAFKA_REPLICATION_FACTOR:-1}
+      PRODUCT_TOPIC_PARTITIONS: ${PRODUCT_TOPIC_PARTITIONS:-3}
+      SUPPLIER_TOPIC_PARTITIONS: ${SUPPLIER_TOPIC_PARTITIONS:-3}
+      WAREHOUSE_TOPIC_PARTITIONS: ${WAREHOUSE_TOPIC_PARTITIONS:-3}
+      INVENTORY_TOPIC_PARTITIONS: ${INVENTORY_TOPIC_PARTITIONS:-6}
+      PROCUREMENT_TOPIC_PARTITIONS: ${PROCUREMENT_TOPIC_PARTITIONS:-3}
+      DLQ_TOPIC_PARTITIONS: ${DLQ_TOPIC_PARTITIONS:-3}
+    volumes:
+      - ./infrastructure/kafka/init-topics.sh:/init-topics.sh:ro
+    entrypoint: ["bash", "/init-topics.sh"]
+    networks:
+      - data
+
   discovery-server:
     build:
       context: ./backend

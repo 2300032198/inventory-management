@@ -37,6 +37,11 @@ spring:
       properties:
         enable.idempotence: true
         max.in.flight.requests.per.connection: 5
+        request.timeout.ms: ${KAFKA_PRODUCER_REQUEST_TIMEOUT_MS:5000}
+        delivery.timeout.ms: ${KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:15000}
+        linger.ms: ${KAFKA_PRODUCER_LINGER_MS:10}
+        batch.size: ${KAFKA_PRODUCER_BATCH_SIZE:16384}
+        compression.type: ${KAFKA_PRODUCER_COMPRESSION:lz4}
 
 eureka:
   instance:

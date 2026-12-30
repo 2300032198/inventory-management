@@ -24,8 +24,12 @@ spring:
     consumer:
       group-id: ${NOTIFICATION_KAFKA_GROUP_ID:stockflow-notification-service}
       auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: ${NOTIFICATION_KAFKA_MAX_POLL_RECORDS:50}
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
 
 eureka:
   client:
@@ -71,3 +75,7 @@ stockflow:
       enabled: ${KAFKA_ENABLED:false}
       inventory-topic: ${KAFKA_INVENTORY_TOPIC:stockflow.inventory.events.v1}
       procurement-topic: ${KAFKA_PROCUREMENT_TOPIC:stockflow.procurement.events.v1}
+      inventory-concurrency: ${NOTIFICATION_INVENTORY_CONCURRENCY:6}
+      procurement-concurrency: ${NOTIFICATION_PROCUREMENT_CONCURRENCY:3}
+      max-retries: ${NOTIFICATION_KAFKA_MAX_RETRIES:3}
+      retry-backoff-ms: ${NOTIFICATION_KAFKA_RETRY_BACKOFF_MS:200}
